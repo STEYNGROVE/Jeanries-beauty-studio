@@ -73,7 +73,8 @@ def validate(raw, now):
             product['sku'] = label(item['sku'], 60)
         if item.get('image'):
             image = label(item['image'], 2048)
-            if re.fullmatch(r'/products/[a-z0-9-]+\.jpg', image):
+            if (re.fullmatch(r'/products/[a-z0-9-]+\.jpg', image) or
+                    re.fullmatch(r'/catalogues/previews/page-[0-9]{3}\.webp', image)):
                 if not (ROOT / 'public' / image.lstrip('/')).is_file():
                     raise ValueError('Referenced product image is missing')
             else:
