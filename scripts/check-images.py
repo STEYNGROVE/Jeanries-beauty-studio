@@ -57,6 +57,11 @@ def references():
             urls = {url for url in literals if IMAGE.search(url) and url.startswith(('/', './', '../', 'https://'))}
             urls.update(re.findall(r'''\.src\s*=\s*["']([^"'
 ]+)["']''', path.read_text()))
+            # The known preview prefix is concatenated with a zero-padded page number
+            # and extension; it is not itself a URL. Expand the actual page references
+            # below from the product catalogue and brochure index instead.
+            if relative in {'catalogue.js', 'justine-brochure.js'}:
+                urls.discard('/catalogues/previews/page-')
         elif IMAGE.search(relative):
             urls = {'/' + relative}
         else:
@@ -71,6 +76,19 @@ def references():
         if product.get('image'):
             absolute = urljoin(ORIGIN, product['image'])
             locations.setdefault(absolute, set()).add('catalogue:' + product['id'])
+        if product.get('brochurePage') is not None:
+            page = product['brochurePage']
+            if type(page) is not int or not 1 <= page <= 999:
+                raise ValueError('Invalid product brochure page')
+            absolute = ORIGIN + f'/catalogues/previews/page-{page:03d}.webp'
+            locations.setdefault(absolute, set()).add('catalogue:' + product['id'])
+    index = json.loads((ROOT / 'data/justine-november-2026-pages.json').read_text())
+    for entry in index['pages']:
+        page = entry['page']
+        if type(page) is not int or not 1 <= page <= 999:
+            raise ValueError('Invalid index brochure page')
+        absolute = ORIGIN + f'/catalogues/previews/page-{page:03d}.webp'
+        locations.setdefault(absolute, set()).add('brochure index')
     return catalogue, locations
 
 

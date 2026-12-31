@@ -73,7 +73,8 @@ def validate(raw, now):
             product['sku'] = label(item['sku'], 60)
         if item.get('image'):
             image = label(item['image'], 2048)
-            if re.fullmatch(r'/products/[a-z0-9-]+\.jpg', image):
+            if (re.fullmatch(r'/products/[a-z0-9-]+\.jpg', image) or
+                    re.fullmatch(r'/catalogues/previews/page-[0-9]{3}\.webp', image)):
                 if not (ROOT / 'public' / image.lstrip('/')).is_file():
                     raise ValueError('Referenced product image is missing')
             else:
@@ -81,6 +82,39 @@ def validate(raw, now):
             product['image'] = image
             if item.get('imageAlt'):
                 product['imageAlt'] = label(item['imageAlt'])
+        for key in ('referencePriceCents', 'regularPriceCents'):
+            if key in item:
+                if type(item[key]) is not int or item[key] < 1:
+                    raise ValueError('Invalid brochure price')
+                product[key] = item[key]
+        for key in ('referencePriceSource', 'brochureOfferDescription'):
+            if key in item:
+                product[key] = label(item[key], 500)
+        if 'referencePriceUrl' in item:
+            product['referencePriceUrl'] = justine_url(item['referencePriceUrl'])
+        for key in ('referencePriceChecked', 'priceValidFrom', 'priceValidUntil'):
+            if key in item:
+                value = label(item[key], 10)
+                if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+                    raise ValueError('Invalid brochure date')
+                dt.date.fromisoformat(value)
+                product[key] = value
+        if 'referencePriceCents' in product:
+            if not {'referencePriceSource', 'priceValidFrom', 'priceValidUntil'} <= product.keys():
+                raise ValueError('Incomplete brochure price provenance or period')
+            if product['priceValidFrom'] > product['priceValidUntil']:
+                raise ValueError('Invalid brochure price period')
+        if 'brochurePage' in item:
+            page = item['brochurePage']
+            if type(page) is not int or not 1 <= page <= 999:
+                raise ValueError('Invalid brochure page')
+            if not (ROOT / 'public' / 'catalogues' / 'previews' / f'page-{page:03d}.webp').is_file():
+                raise ValueError('Missing brochure preview page')
+            product['brochurePage'] = page
+        if 'imageIsBrochurePage' in item:
+            if type(item['imageIsBrochurePage']) is not bool:
+                raise ValueError('Invalid brochure image marker')
+            product['imageIsBrochurePage'] = item['imageIsBrochurePage']
         products.append(product)
     products = unique(products, 'product ID', lambda item: item['id'])
     unique([p for p in products if 'sku' in p], 'product SKU', lambda p: p['sku'].casefold())
@@ -106,8 +140,11 @@ def validate(raw, now):
         {'title': label(item['title']), 'url': justine_url(item['url'])}
         for item in raw['catalogues']
     ], 'catalogue URL', lambda item: item['url'])
-    return {'source': label(raw['source']), 'products': products,
-            'promotions': promotions, 'catalogues': catalogues}
+    result = {'source': label(raw['source']), 'products': products,
+              'promotions': promotions, 'catalogues': catalogues}
+    if 'pricingDisclaimer' in raw:
+        result['pricingDisclaimer'] = label(raw['pricingDisclaimer'], 1000)
+    return result
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
